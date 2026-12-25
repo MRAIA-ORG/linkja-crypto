@@ -5,9 +5,9 @@ on:
   push:
     branches: [develop, master]
 
-# A new push to the same branch cancels the older run.
+# A new push to a pull request cancels its older run. A push to a branch does not cancel the run of another commit.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 permissions:
@@ -35,6 +35,13 @@ jobs:
         run: |
           cmake . -DCMAKE_BUILD_TYPE=Release
           make
+
+      - name: Check that the library exports only the JNI functions
+        run: |
+          symbols=$(nm -D --defined-only target/liblinkjacrypto.so)
+          grep -q ' T Java_' <<<"$symbols" || { echo "No Java_ symbol:"; echo "$symbols"; exit 1; }
+          other=$(echo "$symbols" | grep -v ' T Java_' || true)
+          [ -z "$other" ] || { echo "$other"; exit 1; }
 
       - name: Run the C tests
         run: ctest --output-on-failure --no-tests=error
