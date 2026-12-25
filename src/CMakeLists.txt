@@ -73,6 +73,7 @@ foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
     # Export only the JNI functions. JNIEXPORT marks them visible, everything
     # else in linkja-crypto.c stays hidden. On Linux, a static libcrypto would
     # still export its symbols. CI links the shared one.
+    set_target_properties(${crypto_lib} PROPERTIES C_VISIBILITY_PRESET hidden)
     # The static libcrypto linked on macOS brings its own visible symbols.
     # Keep only the JNI functions in the export table.
     if(APPLE)
