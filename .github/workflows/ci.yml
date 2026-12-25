@@ -7,7 +7,7 @@ on:
 
 # A new push to the same branch cancels the older run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -35,6 +35,13 @@ jobs:
         run: |
           cmake . -DCMAKE_BUILD_TYPE=Release
           make
+
+      - name: Check that the library exports only the JNI functions
+        run: |
+          symbols=$(nm -D --defined-only target/liblinkjacrypto.so)
+          echo "$symbols" | grep -q ' T Java_'
+          other=$(echo "$symbols" | grep -v ' T Java_' || true)
+          [ -z "$other" ] || { echo "$other"; exit 1; }
 
       - name: Run the C tests
         run: ctest --output-on-failure --no-tests=error
