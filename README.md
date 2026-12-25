@@ -50,7 +50,7 @@ The build does not make a universal library (arm64 and x86_64). Homebrew install
 
 ## Building on Linux
 
-Use these commands on Ubuntu with JDK 25. For the commands that CI runs, see `.github/workflows/ci.yml`:
+Use these commands on Ubuntu with JDK 25 and Maven. For the commands that CI runs, see `.github/workflows/ci.yml`:
 
 ```
 sudo apt-get update
