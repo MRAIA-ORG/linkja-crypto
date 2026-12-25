@@ -51,30 +51,47 @@ endif()
 # Specify the .c file that creates our shared library
 add_library(linkjacrypto SHARED "linkja-crypto.c")
 
-# Add some additional compiler options for strict warning checks.
-if(UNIX OR APPLE)
-    target_compile_options(linkjacrypto PRIVATE -Wall -Wextra -Wpedantic -Werror)
-elseif(WIN32)
-    target_compile_options(linkjacrypto PRIVATE -Wall)
-endif()
+# A library for tests only: the same code, with random number calls that fail.
+# It is never released. FailedRandomTest loads it from target-failrand.
+add_library(linkjacrypto-failrand SHARED "linkja-crypto.c" "test/c/fail-rand.c")
+target_compile_definitions(linkjacrypto-failrand PRIVATE RAND_bytes=fail_rand RAND_priv_bytes=fail_rand)
 
-# Add the dependency to link to the openssl library
-target_link_libraries(linkjacrypto OpenSSL::Crypto)
-if(WIN32)
-	target_link_libraries(linkjacrypto crypt32 ws2_32)
-endif()
+foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
+    # Add some additional compiler options for strict warning checks.
+    if(UNIX OR APPLE)
+        target_compile_options(${crypto_lib} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    elseif(WIN32)
+        target_compile_options(${crypto_lib} PRIVATE -Wall)
+    endif()
 
+    # Add the dependency to link to the openssl library
+    target_link_libraries(${crypto_lib} OpenSSL::Crypto)
+    if(WIN32)
+        target_link_libraries(${crypto_lib} crypt32 ws2_32)
+    endif()
+
+    # Export only the JNI functions. JNIEXPORT marks them visible, everything
+    # else in linkja-crypto.c stays hidden.
+    set_target_properties(${crypto_lib} PROPERTIES C_VISIBILITY_PRESET hidden)
+    # The static libcrypto linked on macOS brings its own visible symbols.
+    # Keep only the JNI functions in the export table.
+    if(APPLE)
+        target_link_libraries(${crypto_lib} "-Wl,-exported_symbol,_Java_*")
+    endif()
+endforeach()
 
 # Specify the directory where we want our final library written
 set_target_properties(linkjacrypto
     PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/target"
-    # Export only the JNI functions. JNIEXPORT marks them visible, everything
-    # else in linkja-crypto.c stays hidden.
-    C_VISIBILITY_PRESET hidden
 )
-# The static libcrypto linked on macOS brings its own visible symbols.
-# Keep only the JNI functions in the export table.
-if(APPLE)
-	target_link_libraries(linkjacrypto "-Wl,-exported_symbol,_Java_*")
-endif()
+# The test library has the same file name, so that Java loads it in place of the
+# released one. On Windows the DLL and the import library need their own folder
+# too, or they overwrite the released files.
+set_target_properties(linkjacrypto-failrand
+    PROPERTIES
+    OUTPUT_NAME linkjacrypto
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/target-failrand"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/target-failrand"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/target-failrand"
+)
