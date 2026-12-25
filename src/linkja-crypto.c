@@ -702,6 +702,21 @@ bool revert_hash(const char *input_str, jsize input_len,
   return true;
 }
 
+// Throws a RuntimeException for a failed random number call. The caller must
+// return at once: no other JNI call is permitted while an exception is pending.
+static void throw_random_failure(JNIEnv *env, const char *message)
+{
+  jclass exc = (*env)->FindClass(env, "java/lang/RuntimeException");
+  if (exc != NULL && (*env)->ThrowNew(env, exc, message) == 0) {
+    return;
+  }
+  // A failed lookup or throw leaves its own error pending, which also reaches
+  // Java. With none pending, Java would get NULL and continue, so stop here.
+  if (!(*env)->ExceptionCheck(env)) {
+    (*env)->FatalError(env, message);
+  }
+}
+
 JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_generateToken
   (JNIEnv *env, jclass obj, jint length)
 {
@@ -716,7 +731,11 @@ JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_generateToken
     free(output);
     return (*env)->NewStringUTF(env, "");
   }
-  generate_token(length, output);
+  if (!generate_token(length, output)) {
+    free(output);
+    throw_random_failure(env, "generateToken: the random number call RAND_priv_bytes failed");
+    return NULL;
+  }
   jstring result = (*env)->NewStringUTF(env, output);
   free(output);
   return result;
@@ -736,7 +755,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_linkja_crypto_Library_generateKey
     free(output);
     return NULL;
   }
-  generate_key(length, output);
+  if (!generate_key(length, output)) {
+    free(output);
+    throw_random_failure(env, "generateKey: the random number call RAND_bytes failed");
+    return NULL;
+  }
   jbyteArray key = (*env)->NewByteArray(env, length);
   (*env)->SetByteArrayRegion(env, key, 0, length, (jbyte*)output);
   free(output);
@@ -756,7 +779,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_linkja_crypto_Library_generateIV
   if (!output) {
     return NULL;
   }
-  generate_iv(length, output);
+  if (!generate_iv(length, output)) {
+    free(output);
+    throw_random_failure(env, "generateIV: the random number call RAND_bytes failed");
+    return NULL;
+  }
   jbyteArray key = (*env)->NewByteArray(env, length);
   (*env)->SetByteArrayRegion(env, key, 0, length, (jbyte*)output);
   free(output);

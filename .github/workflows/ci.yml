@@ -51,3 +51,11 @@ jobs:
           jar=$(ls target/linkja-crypto-*.jar)
           javac -cp "$jar" -d target/test-classes src/test/java/NoSecretsTest.java
           java -cp "$jar:target/test-classes" -Djava.library.path=target NoSecretsTest
+
+      # target-failrand holds a test library in which each random number call fails.
+      - name: Run the failed random number Java check
+        run: |
+          jar=$(ls target/linkja-crypto-*.jar)
+          javac -cp "$jar" -d target/test-classes src/test/java/FailedRandomTest.java
+          java -cp "$jar:target/test-classes" -Djava.library.path=target FailedRandomTest
+          java -cp "$jar:target/test-classes" -Djava.library.path=target-failrand FailedRandomTest fail
