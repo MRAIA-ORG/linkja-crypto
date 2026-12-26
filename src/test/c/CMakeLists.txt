@@ -1,11 +1,11 @@
 # Derived from https://github.com/lperkov/cmocka-hello/blob/master/tests/CMakeLists.txt
 
-cmake_minimum_required (VERSION 3.8)
+cmake_minimum_required (VERSION 3.12)
 
-FILE(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/out)
+FILE(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/out)
 
 SET(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/../build/modules")
-SET(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/out)
+SET(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/out)
 
 SET(SOURCES
 	../../linkja-crypto.c
@@ -75,7 +75,7 @@ add_test(test-linkja-crypto-conversions ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test-l
 INSTALL(TARGETS test-linkja-crypto-aes RUNTIME DESTINATION out)
 add_test(test-linkja-crypto-aes ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test-linkja-crypto-aes)
 INSTALL(TARGETS test-linkja-crypto-rsa RUNTIME DESTINATION out)
-add_test(test-linkja-crypto-rsa ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test-linkja-crypto-rsa)
+add_test(NAME test-linkja-crypto-rsa COMMAND test-linkja-crypto-rsa WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 
 # Add the dependency to link to the openssl library
