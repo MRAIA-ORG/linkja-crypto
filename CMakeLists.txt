@@ -43,6 +43,7 @@ endif()
 project ("liblinkjacrypto")
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}/src")
 include_directories(${JNI_INCLUDE_DIRS})
 
 # try to extract the version from the VERSION file

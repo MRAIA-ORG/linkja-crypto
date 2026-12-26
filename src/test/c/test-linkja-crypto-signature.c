@@ -8,7 +8,7 @@
 
 // src/CMakeLists.txt writes this header at configure time. The library returns
 // LINKJA_SECRET_HASH from getLibrarySignature.
-#include "../../include/linkja_secret.h"
+#include "include/linkja_secret.h"
 
 #define SIGNATURE_LEN 32
 

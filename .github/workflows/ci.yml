@@ -46,6 +46,45 @@ jobs:
       - name: Run the C tests
         run: ctest --output-on-failure --no-tests=error
 
+      - name: Check out-of-tree CMake builds
+        run: |
+          set -eu
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          # No supplied secret: source copy stays clean, build header gets a 32-hex signature, C tests pass.
+          mkdir -p "$work/t1/src" "$work/t1/build"
+          git archive HEAD | tar -x -C "$work/t1/src"
+          (cd "$work/t1/src" && find . | sort) > "$work/t1/before.txt"
+          (cd "$work" && cmake -S "$work/t1/src" -B "$work/t1/build" -DCMAKE_BUILD_TYPE=Release)
+          cmake --build "$work/t1/build" --parallel
+          ctest --test-dir "$work/t1/build" --output-on-failure --no-tests=error
+          (cd "$work/t1/src" && find . | sort) > "$work/t1/after.txt"
+          diff -u "$work/t1/before.txt" "$work/t1/after.txt"
+          grep -Eq '^#define LINKJA_SECRET_HASH "[0-9a-f]{32}"$' "$work/t1/build/src/include/linkja_secret.h"
+
+          # Supplied throwaway secret: preserved byte-for-byte, no build header written, C tests pass.
+          mkdir -p "$work/t2/src" "$work/t2/build"
+          git archive HEAD | tar -x -C "$work/t2/src"
+          cat > "$work/t2/throwaway.h" <<'HDR'
+          #ifndef LINKJA_SECRET_H
+          #define LINKJA_SECRET_H
+          #define LINKJA_SECRET_LEN 32
+          #define LINKJA_SECRET {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f}
+          #define LINKJA_SECRET_HASH "0123456789abcdef0123456789abcdef"
+          #endif
+          HDR
+          cp "$work/t2/throwaway.h" "$work/t2/src/src/include/linkja_secret.h"
+          (cd "$work/t2/src" && find . | sort) > "$work/t2/before.txt"
+          (cd "$work" && cmake -S "$work/t2/src" -B "$work/t2/build" -DCMAKE_BUILD_TYPE=Release)
+          cmake --build "$work/t2/build" --parallel
+          ctest --test-dir "$work/t2/build" --output-on-failure --no-tests=error
+          cmp -s "$work/t2/throwaway.h" "$work/t2/src/src/include/linkja_secret.h"
+          (cd "$work/t2/src" && find . | sort) > "$work/t2/after.txt"
+          diff -u "$work/t2/before.txt" "$work/t2/after.txt"
+          test ! -e "$work/t2/build/src/include/linkja_secret.h"
+          grep -aq '0123456789abcdef0123456789abcdef' "$work/t2/build/target/liblinkjacrypto.so"
+
       # Reconfigure the same tree without the secret. make recompiles the library.
       - name: Compile the no-secrets build
         run: |

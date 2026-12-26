@@ -16,7 +16,7 @@ CI (`.github/workflows/ci.yml`) runs on Ubuntu for every pull request. It assemb
 
 ### Secret and no-secrets builds
 
-`INCLUDE_SECRETS` is `ON` by default. Configure then writes a new random secret to `src/include/linkja_secret.h` with `openssl rand`, so the `openssl` command must be on your `PATH`.
+`INCLUDE_SECRETS` is `ON` by default. Configure then writes a new random secret to `src/include/linkja_secret.h` with `openssl rand`, so the `openssl` command must be on your `PATH`. An out-of-tree configure (`cmake -S <src> -B <build>`) writes `<build>/src/include/linkja_secret.h` when no source secret header is supplied.
 
 With `-DINCLUDE_SECRETS=OFF`, the library has no secret. `Library.createSecureHash` then throws `UnsupportedOperationException`. All other methods work.
 
