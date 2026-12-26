@@ -44,9 +44,22 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25
 
 ### Architecture
 
-The build makes a library for the architecture of the Mac it runs on. On Apple Silicon, the library is arm64 only. Check it with `lipo -archs target/liblinkjacrypto.dylib`.
+By default the build makes a library for the architecture of the Mac it runs on. On Apple Silicon, the library is arm64 only. Check it with `lipo -archs target/liblinkjacrypto.dylib`.
 
-The build does not make a universal library (arm64 and x86_64). Homebrew installs OpenSSL 3 for one architecture only. With Homebrew OpenSSL, `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` stops at the link with `symbol(s) not found for architecture x86_64`. A universal build needs a universal OpenSSL 3. We did not test that.
+A universal library (arm64 and x86_64) needs a universal OpenSSL 3. Homebrew installs OpenSSL 3 for one architecture only. `build-openssl-universal.sh` downloads an OpenSSL release from the openssl/openssl GitHub releases. It stops unless the SHA-256 of the download equals the value pinned for that version in `openssl-versions.txt`, and it refuses a version with no pinned value. It also refuses a non-empty install folder that it did not make. Then it builds a static OpenSSL for each architecture and joins them with `lipo`. It needs no Homebrew packages and changes nothing outside the folder you give it. These are the commands we ran on Apple Silicon with OpenSSL 3.5.10 LTS:
+
+```
+export JAVA_HOME="$(brew --prefix openjdk@25)"
+export OPENSSL_ROOT_DIR="$HOME/openssl-universal"
+./build-openssl-universal.sh 3.5.10 "$OPENSSL_ROOT_DIR"
+./build.sh -DLINKJA_OSX_ARCHITECTURES="arm64;x86_64"
+lipo -info target/liblinkjacrypto.dylib
+lipo -archs target/liblinkjacrypto.dylib
+```
+
+`lipo -archs` prints `x86_64 arm64`. Both `build.sh` and `build-nosecrets.sh` pass their arguments to `cmake`, so `./build-nosecrets.sh -DLINKJA_OSX_ARCHITECTURES="arm64;x86_64"` makes a universal no-secrets library. Only `linkjacrypto` gets both architectures. The build stops with an error if the library lacks an architecture you listed. The C tests stay native, because Homebrew cmocka has one architecture, so `./test.sh` still works. With Homebrew OpenSSL, a universal build stops at the link with `symbol(s) not found for architecture x86_64`.
+
+The universal library and its OpenSSL are built for the macOS in `macos-deployment-target.txt` (12.0, the lowest macOS that a supported Java 25 build runs on), or newer. That file names its sources. The default build links Homebrew OpenSSL, so it needs the macOS of the Mac that built it, or newer. Check either with `vtool -show-build target/liblinkjacrypto.dylib`.
 
 ## Building on Linux
 
