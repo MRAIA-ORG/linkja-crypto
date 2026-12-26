@@ -75,10 +75,11 @@ jobs:
           # Adding a source secret header later must stop cmake --build and keep both headers unchanged.
           cp "$work/t1/build/src/include/linkja_secret.h" "$work/t1/build-orig.h"
           cp "$work/throwaway.h" "$work/t1/src/src/include/linkja_secret.h"
-          if cmake --build "$work/t1/build" --parallel; then
+          if out=$(cmake --build "$work/t1/build" --parallel 2>&1); then
             echo "Expected cmake --build to fail when two secret headers exist"
             exit 1
           fi
+          printf '%s\n' "$out" | grep -q "Two secret headers"
           cmp -s "$work/t1/build-orig.h" "$work/t1/build/src/include/linkja_secret.h"
           cmp -s "$work/throwaway.h" "$work/t1/src/src/include/linkja_secret.h"
 
@@ -95,6 +96,15 @@ jobs:
           diff -u "$work/t2/before.txt" "$work/t2/after.txt"
           test ! -e "$work/t2/build/src/include/linkja_secret.h"
           grep -aq '0123456789abcdef0123456789abcdef' "$work/t2/build/target/liblinkjacrypto.so"
+
+          # A supplied header that goes away must stop cmake --build, and no new secret may be made.
+          mv "$work/t2/src/src/include/linkja_secret.h" "$work/t2/moved.h"
+          if cmake --build "$work/t2/build" --parallel; then
+            echo "Expected cmake --build to fail when the supplied header is gone"
+            exit 1
+          fi
+          test ! -e "$work/t2/src/src/include/linkja_secret.h"
+          test ! -e "$work/t2/build/src/include/linkja_secret.h"
 
       # Reconfigure the same tree without the secret. make recompiles the library.
       - name: Compile the no-secrets build

@@ -65,8 +65,11 @@ if(INCLUDE_SECRETS)
       "#endif\n"
     )
   endif()
-  # Re-run configure on build if a source secret header appears or disappears.
-  file(GLOB source_secret_glob CONFIGURE_DEPENDS "${SOURCE_SECRET_HEADER}")
+  # Re-run configure on build if a source secret header appears.
+  if(NOT EXISTS "${SOURCE_SECRET_HEADER}")
+    string(REPLACE "[" "[[]" source_secret_glob_pattern "${SOURCE_SECRET_HEADER}")
+    file(GLOB source_secret_glob CONFIGURE_DEPENDS "${source_secret_glob_pattern}")
+  endif()
 endif()
 
 
