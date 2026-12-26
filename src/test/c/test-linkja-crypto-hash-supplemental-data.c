@@ -26,6 +26,11 @@ static void test_hash_supplemental_data_session_key_invalid_size(void **state) {
 	assert_false(hash_supplemental_data(session_key, -1, row_id, row_id_len, token_id, token_id_len, output));
 }
 
+static void test_hash_supplemental_data_session_key_zero_size(void **state) {
+	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
+	assert_false(hash_supplemental_data(session_key, 0, row_id, row_id_len, token_id, token_id_len, output));
+}
+
 static void test_hash_supplemental_data_row_null(void **state) {
 	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
 	assert_false(hash_supplemental_data(session_key, session_key_len, NULL, row_id_len, token_id, token_id_len, output));
@@ -34,6 +39,11 @@ static void test_hash_supplemental_data_row_null(void **state) {
 static void test_hash_supplemental_data_row_invalid_size(void **state) {
 	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
 	assert_false(hash_supplemental_data(session_key, session_key_len, row_id, -1, token_id, token_id_len, output));
+}
+
+static void test_hash_supplemental_data_row_zero_size(void **state) {
+	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
+	assert_false(hash_supplemental_data(session_key, session_key_len, row_id, 0, token_id, token_id_len, output));
 }
 
 static void test_hash_supplemental_data_token_null(void **state) {
@@ -46,26 +56,31 @@ static void test_hash_supplemental_data_token_invalid_size(void **state) {
 	assert_false(hash_supplemental_data(session_key, session_key_len, row_id, row_id_len, token_id, -1, output));
 }
 
+static void test_hash_supplemental_data_token_zero_size(void **state) {
+	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
+	assert_false(hash_supplemental_data(session_key, session_key_len, row_id, row_id_len, token_id, 0, output));
+}
+
 static void test_hash_supplemental_data_valid(void **state) {
 	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
 	assert_true(hash_supplemental_data(session_key, session_key_len, row_id, row_id_len, token_id, token_id_len, output));
 
-	// Ideally we'd have a controlled check here, but the secret can change, meaning
-	// this test will need to be updated any time the secret is updated.  Instead we
-	// are just checking for a non-empty string.
 	char result[HASH_STRING_OUTPUT_BUFFER_LEN];
-  bytes_to_hex_string(output, HASH_OUTPUT_BUFFER_LEN, result, HASH_STRING_OUTPUT_BUFFER_LEN);
-	assert_string_not_equal(result, "");
+	assert_true(bytes_to_hex_string(output, HASH_OUTPUT_BUFFER_LEN, result, HASH_STRING_OUTPUT_BUFFER_LEN));
+	assert_string_equal(result, "0cb9b95f6f0927c8aaa97c926be0cf9e17923d0bdedc9be91559596d125a70fa");
 }
 
 int main(void) {
 	const struct CMUnitTest tests[] = {
-    cmocka_unit_test(test_hash_supplemental_data_session_key_null),
-    cmocka_unit_test(test_hash_supplemental_data_session_key_invalid_size),
+		cmocka_unit_test(test_hash_supplemental_data_session_key_null),
+		cmocka_unit_test(test_hash_supplemental_data_session_key_invalid_size),
+		cmocka_unit_test(test_hash_supplemental_data_session_key_zero_size),
 		cmocka_unit_test(test_hash_supplemental_data_row_null),
 		cmocka_unit_test(test_hash_supplemental_data_row_invalid_size),
+		cmocka_unit_test(test_hash_supplemental_data_row_zero_size),
 		cmocka_unit_test(test_hash_supplemental_data_token_null),
 		cmocka_unit_test(test_hash_supplemental_data_token_invalid_size),
+		cmocka_unit_test(test_hash_supplemental_data_token_zero_size),
 		cmocka_unit_test(test_hash_supplemental_data_valid)
 	};
 

@@ -9,11 +9,11 @@
 
 static void test_aes_encrypt_no_data(void **state) {
     unsigned char key[AES_KEY_SIZE];
-    generate_key(AES_KEY_SIZE, key);
+    assert_true(generate_key(AES_KEY_SIZE, key));
 
     size_t iv_len = AES_DEFAULT_IV_LEN;
     unsigned char iv[iv_len];
-    generate_key(iv_len, iv);
+    assert_true(generate_iv(iv_len, iv));
 
     // Message to be encrypted
     unsigned char *plaintext =
@@ -29,7 +29,7 @@ static void test_aes_encrypt_no_data(void **state) {
     int cipher_len;
 
     // Buffer for the tag
-    unsigned char tag[AES_TAG_LEN];
+    unsigned char tag[AES_TAG_LEN] = { 0 };
 
     // All empty
     assert_false(aes_gcm_encrypt(NULL, 0,
@@ -80,11 +80,11 @@ static void test_aes_decrypt_no_data(void **state) {
     // We're reusing data from the encrypt test - it's fine that this is never
     // able to actually decrypt, we just need memory locations to be set and filled.
     unsigned char key[AES_KEY_SIZE];
-    generate_key(AES_KEY_SIZE, key);
+    assert_true(generate_key(AES_KEY_SIZE, key));
 
     size_t iv_len = AES_DEFAULT_IV_LEN;
     unsigned char iv[iv_len];
-    generate_key(iv_len, iv);
+    assert_true(generate_iv(iv_len, iv));
 
     // Message to be decrypted
     unsigned char *ciphertext =
@@ -98,7 +98,7 @@ static void test_aes_decrypt_no_data(void **state) {
     int plaintext_len;
 
     // Buffer for the tag
-    unsigned char tag[AES_TAG_LEN];
+    unsigned char tag[AES_TAG_LEN] = { 0 };
 
     // All empty
     assert_false(aes_gcm_decrypt(NULL, 0,
@@ -142,8 +142,8 @@ static void test_aes_decrypt_no_data(void **state) {
                     plaintext, &plaintext_len));
 
 
-    // All set - tag wrong size
-    unsigned char invalid_tag[4] = { 0x01, 0x02, 0x03, 0x04 };
+    // All set - invalid tag
+    unsigned char invalid_tag[AES_TAG_LEN] = { 0x01, 0x02, 0x03, 0x04 };
     assert_false(aes_gcm_decrypt(ciphertext, strlen ((char *)ciphertext),
                     additional, strlen ((char *)additional),
                     invalid_tag,
@@ -172,11 +172,11 @@ static void test_aes_decrypt_no_data(void **state) {
 // https://github.com/kulkarniamit/openssl-evp-demo/blob/master/openssl_evp_demo.c
 static void test_aes_roundtrip(void **state) {
     unsigned char key[AES_KEY_SIZE];
-    generate_key(AES_KEY_SIZE, key);
+    assert_true(generate_key(AES_KEY_SIZE, key));
 
     size_t iv_len = AES_DEFAULT_IV_LEN;
     unsigned char iv[iv_len];
-    generate_key(iv_len, iv);
+    assert_true(generate_iv(iv_len, iv));
 
     // Message to be encrypted
     unsigned char *plaintext =
@@ -190,7 +190,7 @@ static void test_aes_roundtrip(void **state) {
     int cipher_len;
 
     // Buffer for the tag
-    unsigned char tag[AES_TAG_LEN];
+    unsigned char tag[AES_TAG_LEN] = { 0 };
 
     // Additional data
     unsigned char *additional = (unsigned char *)"The five boxing wizards jump quickly.";
@@ -213,6 +213,36 @@ static void test_aes_roundtrip(void **state) {
     assert_true(decrypted_len == plaintext_len);
     assert_true(strncmp((char*)decryptedtext, (char*)plaintext, plaintext_len) == 0);
     assert_true(strlen((char*)plaintext) == decrypted_len);
+
+    // Flipped 16-byte tag must fail authentication
+    unsigned char wrong_tag[AES_TAG_LEN];
+    memcpy(wrong_tag, tag, AES_TAG_LEN);
+    wrong_tag[0] ^= 0xff;
+    assert_false(aes_gcm_decrypt(ciphertext, cipher_len,
+                           additional, aad_len,
+                           wrong_tag,
+                           key, AES_KEY_SIZE, iv, iv_len,
+                           decryptedtext, &decrypted_len));
+
+    // Reject incorrect key lengths even with valid ciphertext and tag
+    unsigned char oversized_key[AES_KEY_SIZE + 1];
+    memcpy(oversized_key, key, AES_KEY_SIZE);
+    oversized_key[AES_KEY_SIZE] = 0;
+    assert_false(aes_gcm_decrypt(ciphertext, cipher_len,
+                           additional, aad_len,
+                           tag,
+                           key, 1, iv, iv_len,
+                           decryptedtext, &decrypted_len));
+    assert_false(aes_gcm_decrypt(ciphertext, cipher_len,
+                           additional, aad_len,
+                           tag,
+                           key, AES_KEY_SIZE - 2, iv, iv_len,
+                           decryptedtext, &decrypted_len));
+    assert_false(aes_gcm_decrypt(ciphertext, cipher_len,
+                           additional, aad_len,
+                           tag,
+                           oversized_key, AES_KEY_SIZE + 1, iv, iv_len,
+                           decryptedtext, &decrypted_len));
 }
 
 int main(void) {

@@ -32,7 +32,8 @@ static void test_hash_string_value(void **state) {
 
 static void test_hash_data_null(void **state) {
 	unsigned char output[HASH_OUTPUT_BUFFER_LEN];
-	assert_false(hash_string(NULL, output));
+	assert_false(hash_data(NULL, 0, output));
+	assert_false(hash_data(NULL, 4, output));
 }
 
 static void test_hash_data_empty(void **state) {
