@@ -76,9 +76,11 @@ jobs:
           cp "$work/t1/build/src/include/linkja_secret.h" "$work/t1/build-orig.h"
           cp "$work/throwaway.h" "$work/t1/src/src/include/linkja_secret.h"
           if out=$(cmake --build "$work/t1/build" --parallel 2>&1); then
+            printf '%s\n' "$out"
             echo "Expected cmake --build to fail when two secret headers exist"
             exit 1
           fi
+          printf '%s\n' "$out"
           printf '%s\n' "$out" | grep -q "Two secret headers"
           cmp -s "$work/t1/build-orig.h" "$work/t1/build/src/include/linkja_secret.h"
           cmp -s "$work/throwaway.h" "$work/t1/src/src/include/linkja_secret.h"
@@ -105,6 +107,19 @@ jobs:
           fi
           test ! -e "$work/t2/src/src/include/linkja_secret.h"
           test ! -e "$work/t2/build/src/include/linkja_secret.h"
+
+          # Bracket folder: file(GLOB CONFIGURE_DEPENDS) still catches a late source secret header.
+          mkdir -p "$work/E [site]/src" "$work/E [site]/build"
+          git archive HEAD | tar -x -C "$work/E [site]/src"
+          (cd "$work" && cmake -S "$work/E [site]/src" -B "$work/E [site]/build" -DCMAKE_BUILD_TYPE=Release)
+          cp "$work/throwaway.h" "$work/E [site]/src/src/include/linkja_secret.h"
+          if out=$(cmake --build "$work/E [site]/build" --parallel 2>&1); then
+            printf '%s\n' "$out"
+            echo "Expected cmake --build to fail in a bracket folder when two secret headers exist"
+            exit 1
+          fi
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q "Two secret headers"
 
       # Reconfigure the same tree without the secret. make recompiles the library.
       - name: Compile the no-secrets build

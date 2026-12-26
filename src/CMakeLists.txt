@@ -67,6 +67,7 @@ if(INCLUDE_SECRETS)
   endif()
   # Re-run configure on build if a source secret header appears.
   if(NOT EXISTS "${SOURCE_SECRET_HEADER}")
+    # Escape [ to [[] because file(GLOB) reads [...] as a character set.
     string(REPLACE "[" "[[]" source_secret_glob_pattern "${SOURCE_SECRET_HEADER}")
     file(GLOB source_secret_glob CONFIGURE_DEPENDS "${source_secret_glob_pattern}")
   endif()
