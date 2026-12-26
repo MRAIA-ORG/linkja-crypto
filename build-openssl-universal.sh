@@ -34,13 +34,19 @@ if [ -z "$expected" ]; then
 fi
 
 marker="$prefix/.linkja-openssl-universal"
-if [ -e "$prefix" ] && [ ! -d "$prefix" ]; then
+if [ ! -d "$prefix" ] && { [ -e "$prefix" ] || [ -L "$prefix" ]; }; then
   echo "error: $prefix exists and is not a folder" >&2
   exit 1
 fi
-if [ -d "$prefix" ] && [ ! -f "$marker" ] && [ -n "$(find "$prefix" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
-  echo "error: $prefix is not empty and was not made by this script. Give an empty or new folder." >&2
-  exit 1
+if [ -d "$prefix" ] && [ ! -f "$marker" ]; then
+  if ! entries=$(find -H "$prefix" -mindepth 1 -maxdepth 1 -print -quit); then
+    echo "error: cannot inspect $prefix. Give an empty or new folder." >&2
+    exit 1
+  fi
+  if [ -n "$entries" ]; then
+    echo "error: $prefix is not empty and was not made by this script. Give an empty or new folder." >&2
+    exit 1
+  fi
 fi
 
 MACOSX_DEPLOYMENT_TARGET=$(grep -m1 -E '^[0-9]' "$here/macos-deployment-target.txt" || true)
