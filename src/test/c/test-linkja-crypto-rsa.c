@@ -9,18 +9,38 @@
 
 #include "../../linkja-crypto.h"
 
-static unsigned char* read_pem_key(char *file_name, size_t *file_len) {
+static unsigned char* read_pem_key(const char *file_name, size_t *file_len) {
     FILE *fp = fopen(file_name, "rb");
     if (fp == NULL) {
         return NULL;
     }
 
-    fseek(fp, 0, SEEK_END);
-    *file_len = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    long len = ftell(fp);
+    if (len < 0) {
+        fclose(fp);
+        return NULL;
+    }
+    *file_len = (size_t)len;
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return NULL;
+    }
 
     unsigned char* buffer = malloc(*file_len + 1);
-    fread(buffer, *file_len, 1, fp);
+    if (buffer == NULL) {
+        fclose(fp);
+        return NULL;
+    }
+    if (*file_len > 0 && fread(buffer, 1, *file_len, fp) != *file_len) {
+        free(buffer);
+        fclose(fp);
+        return NULL;
+    }
+    buffer[*file_len] = '\0';
     fclose(fp);
 
     return buffer;
@@ -54,23 +74,29 @@ static void test_rsa_encrypt_no_data(void **state) {
     // All set - key invalid
     size_t file_len = 0;
     unsigned char *public_key = read_pem_key("invalid-public-test.key", &file_len);
+    assert_non_null(public_key);
     assert_false(rsa_encrypt(plaintext, strlen ((char *)plaintext),
                     public_key, file_len,
                     ciphertext, &cipher_len));
+    free(public_key);
 
     // All set - plaintext too short
     file_len = 0;
     public_key = read_pem_key("public-test.key", &file_len);
+    assert_non_null(public_key);
     assert_false(rsa_encrypt(plaintext, MIN_PLAINTEXT_LEN - 5,
                     public_key, file_len,
                     ciphertext, &cipher_len));
+    free(public_key);
 
     // All set - plaintext too long
     file_len = 0;
     public_key = read_pem_key("public-test.key", &file_len);
+    assert_non_null(public_key);
     assert_false(rsa_encrypt(plaintext, MAX_PLAINTEXT_LEN + 1,
                     public_key, file_len,
                     ciphertext, &cipher_len));
+    free(public_key);
 }
 
 static void test_rsa_decrypt_no_data(void **state) {
@@ -101,23 +127,29 @@ static void test_rsa_decrypt_no_data(void **state) {
     // All set - key invalid
     size_t file_len = 0;
     unsigned char *private_key = read_pem_key("invalid-private-test.key", &file_len);
+    assert_non_null(private_key);
     assert_false(rsa_decrypt(ciphertext, strlen ((char *)ciphertext),
                     private_key, file_len,
                     plaintext, &plain_len));
+    free(private_key);
 
     // All set - ciphertext too short
     file_len = 0;
     private_key = read_pem_key("private-test.key", &file_len);
+    assert_non_null(private_key);
     assert_false(rsa_decrypt(ciphertext, MIN_PLAINTEXT_LEN - 5,
                     private_key, file_len,
                     plaintext, &plain_len));
+    free(private_key);
 
     // All set - ciphertext too long
     file_len = 0;
     private_key = read_pem_key("private-test.key", &file_len);
+    assert_non_null(private_key);
     assert_false(rsa_decrypt(ciphertext, RSA_KEY_SIZE + 1,
                     private_key, file_len,
                     plaintext, &plain_len));
+    free(private_key);
 }
 
 static void test_rsa_roundtrip(void **state) {
@@ -127,6 +159,7 @@ static void test_rsa_roundtrip(void **state) {
     // Encrypt using the public key
     size_t file_len = 0;
     unsigned char *public_key = read_pem_key("public-test.key", &file_len);
+    assert_non_null(public_key);
     unsigned char encrypted[RSA_KEY_SIZE];
     int encrypted_len = 0;
     bool result = rsa_encrypt(original_data, original_data_len, public_key, file_len, encrypted, &encrypted_len);
@@ -139,6 +172,7 @@ static void test_rsa_roundtrip(void **state) {
     // Perform decryption using the private key
     file_len = 0;
     unsigned char *private_key = read_pem_key("private-test.key", &file_len);
+    assert_non_null(private_key);
     unsigned char decrypted[RSA_KEY_SIZE];
     int decrypted_len = 0;
     result = rsa_decrypt(encrypted, encrypted_len, private_key, file_len, decrypted, &decrypted_len);
@@ -146,6 +180,7 @@ static void test_rsa_roundtrip(void **state) {
     assert_true(result);
     assert_true(original_data_len == decrypted_len);
     assert_memory_equal(decrypted, original_data, original_data_len);
+    free(private_key);
 }
 
 int main(void) {

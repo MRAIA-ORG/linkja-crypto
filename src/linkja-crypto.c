@@ -125,7 +125,7 @@ bool aes_gcm_decrypt(unsigned char *ciphertext, int ciphertext_len,
 {
     *plaintext_len = 0;
 
-    if (ciphertext_len <= 0 || aad_len <= 0 || key_len <= 0 || iv_len <= 0) {
+    if (ciphertext_len <= 0 || aad_len <= 0 || key_len != AES_KEY_SIZE || iv_len <= 0) {
         return false;
     }
 
@@ -933,6 +933,12 @@ jobject aesEncryptDecrypt
         }
     }
 
+    int output_array_max_len = (encrypt ? ENCRYPTED_ARRAY_LEN(data_array_len) : data_array_len);
+    unsigned char* output_array = malloc(output_array_max_len);
+    if (output_array == NULL) {
+        return NULL;
+    }
+
     // Get the data
     jbyte* data_array = (*env)->GetByteArrayElements(env, data, NULL);
     jbyte* aad_array = (*env)->GetByteArrayElements(env, aad, NULL);
@@ -942,9 +948,6 @@ jobject aesEncryptDecrypt
     if (!encrypt) {
         (*env)->GetByteArrayRegion(env, tag, 0, AES_TAG_LEN, (jbyte*)tag_array);
     }
-
-    int output_array_max_len = (encrypt ? ENCRYPTED_ARRAY_LEN(data_array_len) : data_array_len);
-    unsigned char* output_array = malloc(output_array_max_len);
     int output_array_len = 0;  // Actual length
     bool result = false;
     if (encrypt) {
@@ -969,9 +972,13 @@ jobject aesEncryptDecrypt
     (*env)->ReleaseByteArrayElements(env, key, key_array, 0);
     (*env)->ReleaseByteArrayElements(env, iv, iv_array, 0);
 
-    if (!result) {
+    jbyteArray output = result ? (*env)->NewByteArray(env, output_array_len) : NULL;
+    if (output == NULL) {
+        free(output_array);
         return NULL;
     }
+    (*env)->SetByteArrayRegion(env, output, 0, output_array_len, (jbyte*)output_array);
+    free(output_array);
 
     jclass java_class = (*env)->FindClass(env, "org/linkja/crypto/AesResult");
     if (java_class == NULL) {
@@ -982,8 +989,6 @@ jobject aesEncryptDecrypt
         return NULL;
     }
 
-    jbyteArray output = (*env)->NewByteArray(env, output_array_len);
-    (*env)->SetByteArrayRegion(env, output, 0, output_array_len, (jbyte*)output_array);
     jfieldID enc_data_id = (*env)->GetFieldID(env, java_class, "data", "[B");
     if (enc_data_id == NULL) {
         return NULL;
@@ -1008,7 +1013,6 @@ jobject rsaEncryptDecrypt
 {
     // All byte arrays must be defined.
     if (data == NULL || key == NULL) {
-        printf("1\r\n");
         return NULL;
     }
 
@@ -1019,7 +1023,6 @@ jobject rsaEncryptDecrypt
     // All of the arrays need to be populated.  If this is not the case, we need
     // to exit now and won't do any other processing.
     if (data_array_len <= 0 || key_array_len <= 0) {
-        printf("2\r\n");
         return NULL;
     }
 
@@ -1045,18 +1048,15 @@ jobject rsaEncryptDecrypt
     (*env)->ReleaseByteArrayElements(env, key, key_array, 0);
 
     if (!result) {
-        printf("3\r\n");
         return NULL;
     }
 
     jclass java_class = (*env)->FindClass(env, "org/linkja/crypto/RsaResult");
     if (java_class == NULL) {
-        printf("4\r\n");
         return NULL;
     }
     jobject result_obj = (*env)->AllocObject(env, java_class);
     if (result_obj == NULL) {
-        printf("5\r\n");
         return NULL;
     }
 
