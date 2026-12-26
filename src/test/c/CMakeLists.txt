@@ -46,6 +46,11 @@ SET(SOURCES
 	test-linkja-crypto-rsa.c
 )
 ADD_EXECUTABLE(test-linkja-crypto-rsa ${SOURCES})
+SET(SOURCES
+	../../linkja-crypto.c
+	test-linkja-crypto-jni-guards.c
+)
+ADD_EXECUTABLE(test-linkja-crypto-jni-guards ${SOURCES})
 
 FIND_PACKAGE(CMOCKA REQUIRED)
 INCLUDE_DIRECTORIES(${LIBCMOCKA_INCLUDE_DIR})
@@ -58,6 +63,7 @@ TARGET_LINK_LIBRARIES(test-linkja-crypto-hash-supplemental-data ${LIBCMOCKA_LIBR
 TARGET_LINK_LIBRARIES(test-linkja-crypto-conversions ${LIBCMOCKA_LIBRARIES})
 TARGET_LINK_LIBRARIES(test-linkja-crypto-aes ${LIBCMOCKA_LIBRARIES})
 TARGET_LINK_LIBRARIES(test-linkja-crypto-rsa ${LIBCMOCKA_LIBRARIES})
+TARGET_LINK_LIBRARIES(test-linkja-crypto-jni-guards ${LIBCMOCKA_LIBRARIES})
 
 # Install and register our test programs
 INSTALL(TARGETS test-linkja-crypto-hash RUNTIME DESTINATION out)
@@ -76,6 +82,8 @@ INSTALL(TARGETS test-linkja-crypto-aes RUNTIME DESTINATION out)
 add_test(test-linkja-crypto-aes ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test-linkja-crypto-aes)
 INSTALL(TARGETS test-linkja-crypto-rsa RUNTIME DESTINATION out)
 add_test(NAME test-linkja-crypto-rsa COMMAND test-linkja-crypto-rsa WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+INSTALL(TARGETS test-linkja-crypto-jni-guards RUNTIME DESTINATION out)
+add_test(NAME test-linkja-crypto-jni-guards COMMAND test-linkja-crypto-jni-guards WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 
 # Add the dependency to link to the openssl library
@@ -88,6 +96,7 @@ target_link_libraries(test-linkja-crypto-hash-supplemental-data OpenSSL::Crypto)
 target_link_libraries(test-linkja-crypto-conversions OpenSSL::Crypto)
 target_link_libraries(test-linkja-crypto-aes OpenSSL::Crypto)
 target_link_libraries(test-linkja-crypto-rsa OpenSSL::Crypto)
+target_link_libraries(test-linkja-crypto-jni-guards OpenSSL::Crypto)
 
 # The library signature exists only in the secret build.
 if(INCLUDE_SECRETS)

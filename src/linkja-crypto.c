@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@
 #include <openssl/rand.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/crypto.h>
 
 
 /*
@@ -163,32 +165,26 @@ bool aes_gcm_decrypt(unsigned char *ciphertext, int ciphertext_len,
 
     // Provide the message to be decrypted, and obtain the plaintext output.
     // EVP_DecryptUpdate can be called multiple times if necessary
-    if(!EVP_DecryptUpdate(ctx, plaintext, &len, ciphertext, ciphertext_len)) {
-        display_openssl_error(ctx);
-        return false;
-    }
-    *plaintext_len = len;
-
-    // Set expected tag value. Works in OpenSSL 1.0.1d and later
-    if(!EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, AES_TAG_LEN, tag)) {
-        display_openssl_error(ctx);
-        return false;
-    }
+    int written_len = 0;
+    bool result = EVP_DecryptUpdate(ctx, plaintext, &written_len, ciphertext, ciphertext_len)
+        // Set expected tag value. Works in OpenSSL 1.0.1d and later
+        && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, AES_TAG_LEN, tag);
+    if (!result) ERR_print_errors_fp(stderr);
 
     // Finalise the decryption. A positive return value indicates success,
     // anything else is a failure - the plaintext is not trustworthy.
-    int ret = EVP_DecryptFinal_ex(ctx, plaintext + len, &len);
+    result = result && EVP_DecryptFinal_ex(ctx, plaintext + written_len, &len) > 0;
 
     // Clean up
     EVP_CIPHER_CTX_free(ctx);
 
-    if (ret > 0) {
-        *plaintext_len += len;
-        return true;
-    } else {
-        // Verify failed
-        return false;
+    if (result) {
+        *plaintext_len = written_len + len;
+    } else if (written_len > 0) {
+        // Unauthenticated plaintext must not reach the caller.
+        OPENSSL_cleanse(plaintext, (size_t)written_len);
     }
+    return result;
 }
 
 bool rsa_encrypt(unsigned char *plaintext, int plaintext_len,
@@ -325,7 +321,7 @@ bool rsa_decrypt(unsigned char *ciphertext, int ciphertext_len,
 */
 bool bytes_to_hex_string(unsigned char* input, unsigned int input_len, char output[], unsigned int output_len)
 {
-  if (input == NULL || input_len == 0 || output == NULL || output_len == 0) {
+  if (input == NULL || input_len == 0 || input_len > (UINT_MAX - 1) / 2 || output == NULL || output_len == 0) {
     return false;
   }
 
@@ -413,6 +409,9 @@ bool generate_token(unsigned int length, char output[])
   memset(output, 0, output_len);
 
   unsigned char* token = malloc(length);
+  if (!token) {
+    return false;
+  }
   int result = RAND_priv_bytes(token, length);
   if (result != 1) {
     free(token);
@@ -559,25 +558,14 @@ bool hash_input_data(const char *input_str, jsize input_str_len, unsigned char o
     return false;
   }
 
-  // Note that this is not a string, it's an array of bytes (because that's how
-  // the secret is stored).  Our input data may be a string, but we ignore its
-  // NULL terminator when building our concatenated data array.
-  unsigned char *hash_input = NULL;
-  size_t hash_input_len = LINKJA_SECRET_LEN + input_str_len;
-  if ((hash_input = malloc(hash_input_len)) == NULL) {
-    return false;
-  }
-  memset(hash_input, 0, hash_input_len);
-
+  // The secret is an array of bytes. We ignore the input's NULL terminator.
   const unsigned char secret[LINKJA_SECRET_LEN] = LINKJA_SECRET;
-  memcpy(hash_input, secret, LINKJA_SECRET_LEN);
-  memcpy(hash_input+LINKJA_SECRET_LEN, input_str, input_str_len);
-
-  bool result = hash_data(hash_input, hash_input_len, output);
-  free(hash_input);  // Be sure we clean up input string
-  hash_input = NULL;
-
-  return result;
+  SHA256_CTX sha256;
+  SHA256_Init(&sha256);
+  SHA256_Update(&sha256, secret, LINKJA_SECRET_LEN);
+  SHA256_Update(&sha256, input_str, (size_t)input_str_len);
+  SHA256_Final(output, &sha256);
+  return true;
 }
 
 /*
@@ -589,8 +577,15 @@ bool hash_input_data(const char *input_str, jsize input_str_len, unsigned char o
 */
 bool generate_input_hash(JNIEnv *env, jstring input, unsigned char input_hash[])
 {
+  if (input == NULL) {
+    return false;
+  }
+
   jsize input_len = (*env)->GetStringUTFLength(env, input);
   const char *input_str = (*env)->GetStringUTFChars(env, input, 0);
+  if (input_str == NULL) {
+    return false;  // Out of memory: an OutOfMemoryError is already pending.
+  }
   bool hash_created = hash_input_data(input_str, input_len, input_hash);
   (*env)->ReleaseStringUTFChars(env, input, input_str);
 
@@ -625,24 +620,14 @@ bool hash_supplemental_data(const unsigned char *session_key_data, jsize session
     return false;
   }
 
-  // Note that this is not a string, it's an array of bytes. We ignore
-  // their NULL terminators when building our concatenated data array.
-  unsigned char *supplemental = NULL;
-  size_t supplemental_len = session_key_len + row_id_len + token_id_len;
-  if ((supplemental = malloc(supplemental_len)) == NULL) {
-    return false;
-  }
-  memset(supplemental, 0, supplemental_len);
-
-  memcpy(supplemental, session_key_data, session_key_len);
-  memcpy(supplemental+session_key_len, row_id_str, row_id_len);
-  memcpy(supplemental+row_id_len+session_key_len, token_id_str, token_id_len);
-
-  bool result = hash_data(supplemental, supplemental_len, output);
-  free(supplemental);  // Be sure we clean up supplemental string
-  supplemental = NULL;
-
-  return result;
+  // We ignore the NULL terminators of the strings.
+  SHA256_CTX sha256;
+  SHA256_Init(&sha256);
+  SHA256_Update(&sha256, session_key_data, (size_t)session_key_len);
+  SHA256_Update(&sha256, row_id_str, (size_t)row_id_len);
+  SHA256_Update(&sha256, token_id_str, (size_t)token_id_len);
+  SHA256_Final(output, &sha256);
+  return true;
 }
 
 /*
@@ -654,17 +639,30 @@ bool hash_supplemental_data(const unsigned char *session_key_data, jsize session
 */
 bool generate_supplemental_hash(JNIEnv *env, jbyteArray sessionKey, jstring rowId, jstring tokenId, unsigned char supplemental_hash[])
 {
+  if (sessionKey == NULL || rowId == NULL || tokenId == NULL) {
+    return false;
+  }
+
+  // Stop at the first NULL: with an exception pending, only Release is permitted.
   jsize session_key_len = (*env)->GetArrayLength(env, sessionKey);
   jbyte* session_key_data = (*env)->GetByteArrayElements(env, sessionKey, NULL);
-  jsize row_id_len = (*env)->GetStringUTFLength(env, rowId);
+  if (session_key_data == NULL) {
+    return false;
+  }
   const char *row_id_str = (*env)->GetStringUTFChars(env, rowId, 0);
-  jsize token_id_len = (*env)->GetStringUTFLength(env, tokenId);
-  const char *token_id_str = (*env)->GetStringUTFChars(env, tokenId, 0);
-  bool supplemental_created = hash_supplemental_data((unsigned char *)session_key_data, session_key_len,
-    row_id_str, row_id_len, token_id_str, token_id_len, supplemental_hash);
-  (*env)->ReleaseByteArrayElements(env, sessionKey, session_key_data, 0);
-  (*env)->ReleaseStringUTFChars(env, rowId, row_id_str);
-  (*env)->ReleaseStringUTFChars(env, tokenId, token_id_str);
+  const char *token_id_str = row_id_str ? (*env)->GetStringUTFChars(env, tokenId, 0) : NULL;
+
+  bool supplemental_created = false;
+  if (token_id_str != NULL) {
+    supplemental_created = hash_supplemental_data((unsigned char *)session_key_data, session_key_len,
+      row_id_str, (*env)->GetStringUTFLength(env, rowId),
+      token_id_str, (*env)->GetStringUTFLength(env, tokenId), supplemental_hash);
+    (*env)->ReleaseStringUTFChars(env, tokenId, token_id_str);
+  }
+  if (row_id_str != NULL) {
+    (*env)->ReleaseStringUTFChars(env, rowId, row_id_str);
+  }
+  (*env)->ReleaseByteArrayElements(env, sessionKey, session_key_data, JNI_ABORT);
 
   return supplemental_created;
 }
@@ -741,29 +739,41 @@ JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_generateToken
   return result;
 }
 
+// Returns a Java byte array copy of 'buf', or NULL with an exception pending.
+static jbyteArray bytes_to_jbyte_array(JNIEnv *env, const unsigned char *buf, jsize len)
+{
+  jbyteArray array = (*env)->NewByteArray(env, len);
+  if (array != NULL) {
+    (*env)->SetByteArrayRegion(env, array, 0, len, (const jbyte*)buf);
+  }
+  return array;
+}
+
+// The shared body of generateKey and generateIV.
+static jbyteArray generate_random_byte_array(JNIEnv *env, jint length, jint min_len, jint max_len,
+  bool (*generate)(unsigned int, unsigned char[]), const char *failure_message)
+{
+  unsigned char* output = (length < min_len || length > max_len) ? NULL : malloc(length);
+  if (!output) {
+    return NULL;
+  }
+  if (!generate(length, output)) {
+    free(output);
+    throw_random_failure(env, failure_message);
+    return NULL;
+  }
+  jbyteArray array = bytes_to_jbyte_array(env, output, length);
+  free(output);
+  return array;
+}
+
 JNIEXPORT jbyteArray JNICALL Java_org_linkja_crypto_Library_generateKey
   (JNIEnv *env, jclass obj, jint length)
 {
   (void)obj;  // Avoid warning about unused parameters.
 
-  if (length < KEY_MIN_LEN || length > KEY_MAX_LEN) {
-    return NULL;
-  }
-
-  unsigned char* output = malloc(length);
-  if (!output) {
-    free(output);
-    return NULL;
-  }
-  if (!generate_key(length, output)) {
-    free(output);
-    throw_random_failure(env, "generateKey: the random number call RAND_bytes failed");
-    return NULL;
-  }
-  jbyteArray key = (*env)->NewByteArray(env, length);
-  (*env)->SetByteArrayRegion(env, key, 0, length, (jbyte*)output);
-  free(output);
-  return key;
+  return generate_random_byte_array(env, length, KEY_MIN_LEN, KEY_MAX_LEN, generate_key,
+    "generateKey: the random number call RAND_bytes failed");
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_linkja_crypto_Library_generateIV
@@ -771,23 +781,8 @@ JNIEXPORT jbyteArray JNICALL Java_org_linkja_crypto_Library_generateIV
 {
   (void)obj;  // Avoid warning about unused parameters.
 
-  if (length < IV_MIN_LEN || length > IV_MAX_LEN) {
-    return NULL;
-  }
-
-  unsigned char* output = malloc(length);
-  if (!output) {
-    return NULL;
-  }
-  if (!generate_iv(length, output)) {
-    free(output);
-    throw_random_failure(env, "generateIV: the random number call RAND_bytes failed");
-    return NULL;
-  }
-  jbyteArray key = (*env)->NewByteArray(env, length);
-  (*env)->SetByteArrayRegion(env, key, 0, length, (jbyte*)output);
-  free(output);
-  return key;
+  return generate_random_byte_array(env, length, IV_MIN_LEN, IV_MAX_LEN, generate_iv,
+    "generateIV: the random number call RAND_bytes failed");
 }
 
 JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_hash
@@ -795,8 +790,15 @@ JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_hash
 {
   (void)obj;  // Avoid warning about unused parameters.
 
+  if (input == NULL) {
+    return (*env)->NewStringUTF(env, "");
+  }
+
   unsigned char hash[HASH_OUTPUT_BUFFER_LEN];
   const char *str = (*env)->GetStringUTFChars(env, input, 0);
+  if (str == NULL) {
+    return NULL;  // Out of memory: an OutOfMemoryError is already pending.
+  }
   bool result = hash_string(str, hash);
   (*env)->ReleaseStringUTFChars(env, input, str);
 
@@ -818,18 +820,15 @@ JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_createSecureHash
   // Generate the hash token for the real data.  This is a concatenation of the secret value
   // and the input string.
   unsigned char input_hash[HASH_OUTPUT_BUFFER_LEN];
-  const char *input_str = (*env)->GetStringUTFChars(env, input, 0);
-  bool input_hash_result = generate_input_hash(env, input, input_hash);
-  (*env)->ReleaseStringUTFChars(env, input, input_str);
-  if (!input_hash_result) {
-    return (*env)->NewStringUTF(env, "");
+  if (!generate_input_hash(env, input, input_hash)) {
+    return (*env)->ExceptionCheck(env) ? NULL : (*env)->NewStringUTF(env, "");
   }
 
   // Generate a second hash based off of our session key, the row identifier
   // and the token identifier.  If something went wrong we need to stop processing.
   unsigned char supplemental_hash[HASH_OUTPUT_BUFFER_LEN];
   if (!generate_supplemental_hash(env, sessionKey, rowId, tokenId, supplemental_hash)) {
-    return (*env)->NewStringUTF(env, "");
+    return (*env)->ExceptionCheck(env) ? NULL : (*env)->NewStringUTF(env, "");
   }
 
   unsigned char final_hash[HASH_OUTPUT_BUFFER_LEN];
@@ -865,7 +864,7 @@ JNIEXPORT jstring JNICALL Java_org_linkja_crypto_Library_revertSecureHash
   // and the token identifier.  If something went wrong we need to stop processing.
   unsigned char supplemental_hash[HASH_OUTPUT_BUFFER_LEN];
   if (!generate_supplemental_hash(env, sessionKey, rowId, tokenId, supplemental_hash)) {
-    return (*env)->NewStringUTF(env, "");
+    return (*env)->ExceptionCheck(env) ? NULL : (*env)->NewStringUTF(env, "");
   }
 
   // A null input goes to revert_hash as NULL, which rejects it.
@@ -933,52 +932,49 @@ jobject aesEncryptDecrypt
         }
     }
 
+    // The encrypted length must fit in an int.
+    if (encrypt && data_array_len > INT_MAX - AES_BLOCK_SIZE) {
+        return NULL;
+    }
+
     int output_array_max_len = (encrypt ? ENCRYPTED_ARRAY_LEN(data_array_len) : data_array_len);
     unsigned char* output_array = malloc(output_array_max_len);
     if (output_array == NULL) {
         return NULL;
     }
 
-    // Get the data
+    // Get the data. Stop at the first NULL: an OutOfMemoryError is then pending.
     jbyte* data_array = (*env)->GetByteArrayElements(env, data, NULL);
-    jbyte* aad_array = (*env)->GetByteArrayElements(env, aad, NULL);
-    jbyte* key_array = (*env)->GetByteArrayElements(env, key, NULL);
-    jbyte* iv_array = (*env)->GetByteArrayElements(env, iv, NULL);
+    jbyte* aad_array = data_array ? (*env)->GetByteArrayElements(env, aad, NULL) : NULL;
+    jbyte* key_array = aad_array ? (*env)->GetByteArrayElements(env, key, NULL) : NULL;
+    jbyte* iv_array = key_array ? (*env)->GetByteArrayElements(env, iv, NULL) : NULL;
     unsigned char tag_array[AES_TAG_LEN];
-    if (!encrypt) {
-        (*env)->GetByteArrayRegion(env, tag, 0, AES_TAG_LEN, (jbyte*)tag_array);
-    }
     int output_array_len = 0;  // Actual length
     bool result = false;
-    if (encrypt) {
-        result =  aes_gcm_encrypt((unsigned char *)data_array, data_array_len,
-                            (unsigned char *)aad_array, aad_array_len,
-                            (unsigned char *)key_array, key_array_len,
-                            (unsigned char *)iv_array, iv_array_len,
-                            output_array, &output_array_len,
-                            tag_array);
-    }
-    else {
-        result =  aes_gcm_decrypt((unsigned char *)data_array, data_array_len,
-                            (unsigned char *)aad_array, aad_array_len,
-                            tag_array,
-                            (unsigned char *)key_array, key_array_len,
-                            (unsigned char *)iv_array, iv_array_len,
-                            output_array, &output_array_len);
+    if (iv_array != NULL) {
+        if (encrypt) {
+            result = aes_gcm_encrypt((unsigned char *)data_array, data_array_len, (unsigned char *)aad_array, aad_array_len,
+                (unsigned char *)key_array, key_array_len, (unsigned char *)iv_array, iv_array_len,
+                output_array, &output_array_len, tag_array);
+        } else {
+            (*env)->GetByteArrayRegion(env, tag, 0, AES_TAG_LEN, (jbyte*)tag_array);
+            result = aes_gcm_decrypt((unsigned char *)data_array, data_array_len, (unsigned char *)aad_array, aad_array_len,
+                tag_array, (unsigned char *)key_array, key_array_len, (unsigned char *)iv_array, iv_array_len,
+                output_array, &output_array_len);
+        }
     }
 
-    (*env)->ReleaseByteArrayElements(env, data, data_array, 0);
-    (*env)->ReleaseByteArrayElements(env, aad, aad_array, 0);
-    (*env)->ReleaseByteArrayElements(env, key, key_array, 0);
-    (*env)->ReleaseByteArrayElements(env, iv, iv_array, 0);
+    // The inputs are only read, so JNI_ABORT releases them with no copy back.
+    if (data_array != NULL) (*env)->ReleaseByteArrayElements(env, data, data_array, JNI_ABORT);
+    if (aad_array != NULL) (*env)->ReleaseByteArrayElements(env, aad, aad_array, JNI_ABORT);
+    if (key_array != NULL) (*env)->ReleaseByteArrayElements(env, key, key_array, JNI_ABORT);
+    if (iv_array != NULL) (*env)->ReleaseByteArrayElements(env, iv, iv_array, JNI_ABORT);
 
-    jbyteArray output = result ? (*env)->NewByteArray(env, output_array_len) : NULL;
+    jbyteArray output = result ? bytes_to_jbyte_array(env, output_array, output_array_len) : NULL;
+    free(output_array);
     if (output == NULL) {
-        free(output_array);
         return NULL;
     }
-    (*env)->SetByteArrayRegion(env, output, 0, output_array_len, (jbyte*)output_array);
-    free(output_array);
 
     jclass java_class = (*env)->FindClass(env, "org/linkja/crypto/AesResult");
     if (java_class == NULL) {
@@ -1001,8 +997,10 @@ jobject aesEncryptDecrypt
         return NULL;
     }
 
-    jbyteArray tag_output = (*env)->NewByteArray(env, AES_TAG_LEN);
-    (*env)->SetByteArrayRegion(env, tag_output, 0, AES_TAG_LEN, (jbyte*)tag_array);
+    jbyteArray tag_output = bytes_to_jbyte_array(env, tag_array, AES_TAG_LEN);
+    if (tag_output == NULL) {
+        return NULL;
+    }
     (*env)->SetObjectField(env, result_obj, tag_id, tag_output);
 
     return result_obj;
@@ -1028,24 +1026,23 @@ jobject rsaEncryptDecrypt
 
     // Get the data
     jbyte* data_array = (*env)->GetByteArrayElements(env, data, NULL);
-    jbyte* key_array = (*env)->GetByteArrayElements(env, key, NULL);
+    jbyte* key_array = data_array ? (*env)->GetByteArrayElements(env, key, NULL) : NULL;
 
     unsigned char output_array[RSA_KEY_SIZE];
     int output_array_len = 0;  // Actual length
     bool result = false;
-    if (encrypt) {
-        result =  rsa_encrypt((unsigned char *)data_array, data_array_len,
-                            (unsigned char *)key_array, key_array_len,
-                            output_array, &output_array_len);
-    }
-    else {
-        result =  rsa_decrypt((unsigned char *)data_array, data_array_len,
-                            (unsigned char *)key_array, key_array_len,
-                            output_array, &output_array_len);
+    if (key_array != NULL) {
+        if (encrypt) {
+            result = rsa_encrypt((unsigned char *)data_array, data_array_len,
+                (unsigned char *)key_array, key_array_len, output_array, &output_array_len);
+        } else {
+            result = rsa_decrypt((unsigned char *)data_array, data_array_len,
+                (unsigned char *)key_array, key_array_len, output_array, &output_array_len);
+        }
     }
 
-    (*env)->ReleaseByteArrayElements(env, data, data_array, 0);
-    (*env)->ReleaseByteArrayElements(env, key, key_array, 0);
+    if (data_array != NULL) (*env)->ReleaseByteArrayElements(env, data, data_array, JNI_ABORT);
+    if (key_array != NULL) (*env)->ReleaseByteArrayElements(env, key, key_array, JNI_ABORT);
 
     if (!result) {
         return NULL;
@@ -1060,8 +1057,10 @@ jobject rsaEncryptDecrypt
         return NULL;
     }
 
-    jbyteArray output = (*env)->NewByteArray(env, output_array_len);
-    (*env)->SetByteArrayRegion(env, output, 0, output_array_len, (jbyte*)output_array);
+    jbyteArray output = bytes_to_jbyte_array(env, output_array, output_array_len);
+    if (output == NULL) {
+        return NULL;
+    }
     jfieldID enc_data_id = (*env)->GetFieldID(env, java_class, "data", "[B");
     if (enc_data_id == NULL) {
         return NULL;

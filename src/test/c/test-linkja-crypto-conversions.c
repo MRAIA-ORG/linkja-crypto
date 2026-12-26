@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <setjmp.h>
+#include <limits.h>
 #include <cmocka.h>
 
 #include "../../linkja-crypto.h"
@@ -44,6 +45,14 @@ static void test_bytes_to_hex_string_output_will_not_fit(void **state) {
   size_t output_len = input_len;
   char output[output_len];
   assert_false(bytes_to_hex_string(input, input_len, output, output_len));
+}
+
+// Both lengths make (input_len * 2) + 1 wrap around to the output_len given here.
+static void test_bytes_to_hex_string_input_overflow(void **state) {
+  unsigned char input[] = {0x13, 0x01, 0x59, 0xFA};
+  char output[3];
+  assert_false(bytes_to_hex_string(input, (UINT_MAX / 2U) + 1U, output, 1));
+  assert_false(bytes_to_hex_string(input, (UINT_MAX / 2U) + 2U, output, 3));
 }
 
 static void test_bytes_to_hex_string_valid(void **state) {
@@ -114,6 +123,7 @@ int main(void) {
 		cmocka_unit_test(test_bytes_to_hex_string_output_too_small),
 		cmocka_unit_test(test_bytes_to_hex_string_output_will_not_fit),
 		cmocka_unit_test(test_bytes_to_hex_string_valid),
+		cmocka_unit_test(test_bytes_to_hex_string_input_overflow),
   	cmocka_unit_test(test_hex_string_to_bytes_input_null),
 		cmocka_unit_test(test_hex_string_to_bytes_input_too_small),
 		cmocka_unit_test(test_hex_string_to_bytes_output_null),
