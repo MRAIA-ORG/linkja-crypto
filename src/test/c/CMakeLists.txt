@@ -1,6 +1,6 @@
 # Derived from https://github.com/lperkov/cmocka-hello/blob/master/tests/CMakeLists.txt
 
-cmake_minimum_required (VERSION 3.8)
+cmake_minimum_required (VERSION 3.12)
 
 FILE(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/out)
 

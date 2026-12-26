@@ -1,6 +1,6 @@
 # CMakeList.txt : CMake project for the main src/ directory of linkja-crypto
 #
-cmake_minimum_required (VERSION 3.8)
+cmake_minimum_required (VERSION 3.12)
 
 # Define how many bytes should be in the secret value
 SET(SECRET_LEN 32)
@@ -65,6 +65,8 @@ if(INCLUDE_SECRETS)
       "#endif\n"
     )
   endif()
+  # Re-run configure on build if a source secret header appears or disappears.
+  file(GLOB source_secret_glob CONFIGURE_DEPENDS "${SOURCE_SECRET_HEADER}")
 endif()
 
 
