@@ -162,6 +162,28 @@ static void test_aes_get_elements_null(void **state) {
   assert_clean();
 }
 
+static void test_aes_new_data_array_null(void **state) {
+  reset_mock();
+  mock.fail_new_array_at = 1;
+  assert_null(aes_encrypt());
+  assert_int_equal(mock.new_array_calls, 1);
+  assert_clean();
+}
+
+// Fail each of the four arrays of aesDecrypt in turn.
+static void test_aes_decrypt_get_elements_null(void **state) {
+  static FakeArray tag = { AES_TAG_LEN, { 5 } };
+  for (int fail_at = 1; fail_at <= 4; fail_at++) {
+    reset_mock();
+    mock.fail_elements_at = fail_at;
+    assert_null(Java_org_linkja_crypto_Library_aesDecrypt(&env, NULL,
+      ARRAY(data), ARRAY(aad), ARRAY(key), ARRAY(iv), ARRAY(tag)));
+    assert_int_equal(mock.elements_calls, fail_at);
+    assert_int_equal(mock.releases, fail_at - 1);
+    assert_clean();
+  }
+}
+
 static void test_aes_new_tag_array_null(void **state) {
   reset_mock();
   mock.fail_new_array_at = 2;
@@ -245,6 +267,8 @@ int main(void) {
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_aes_encrypt_int_max_data),
     cmocka_unit_test(test_aes_get_elements_null),
+    cmocka_unit_test(test_aes_new_data_array_null),
+    cmocka_unit_test(test_aes_decrypt_get_elements_null),
     cmocka_unit_test(test_aes_new_tag_array_null),
     cmocka_unit_test(test_rsa_get_elements_null),
     cmocka_unit_test(test_rsa_new_array_null),
