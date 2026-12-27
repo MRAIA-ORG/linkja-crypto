@@ -29,6 +29,22 @@ static void test_aes_encrypt_int_max_data(void **state) {
   assert_clean();
 }
 
+// The wrapper rejects the IV length before it reads any array.
+static void test_aes_iv_out_of_range(void **state) {
+  static FakeArray tag = { AES_TAG_LEN, { 5 } };
+  const int lengths[] = { 1, IV_MIN_LEN - 1, IV_MAX_LEN + 1 };
+  for (size_t index = 0; index < sizeof(lengths) / sizeof(lengths[0]); index++) {
+    FakeArray bad_iv = { lengths[index], { 4 } };
+    reset_mock();
+    assert_null(Java_org_linkja_crypto_Library_aesEncrypt(&env, NULL,
+      ARRAY(data), ARRAY(aad), ARRAY(key), ARRAY(bad_iv)));
+    assert_null(Java_org_linkja_crypto_Library_aesDecrypt(&env, NULL,
+      ARRAY(data), ARRAY(aad), ARRAY(key), ARRAY(bad_iv), ARRAY(tag)));
+    assert_int_equal(mock.elements_calls, 0);
+    assert_clean();
+  }
+}
+
 static void test_aes_get_elements_null(void **state) {
   reset_mock();
   mock.fail_elements_at = 3;
@@ -132,6 +148,7 @@ static void test_create_secure_hash_get_chars_null(void **state) {
 int main(void) {
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_aes_encrypt_int_max_data),
+    cmocka_unit_test(test_aes_iv_out_of_range),
     cmocka_unit_test(test_aes_get_elements_null),
     cmocka_unit_test(test_aes_new_data_array_null),
     cmocka_unit_test(test_aes_decrypt_get_elements_null),
