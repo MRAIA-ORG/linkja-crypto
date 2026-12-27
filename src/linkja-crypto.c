@@ -1,3 +1,5 @@
+#include "fortify.h"
+
 #include <jni.h>
 #include <ctype.h>
 #include <limits.h>

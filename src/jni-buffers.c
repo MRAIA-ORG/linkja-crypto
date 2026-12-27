@@ -1,3 +1,5 @@
+#include "fortify.h"
+
 #include <stddef.h>
 #include <openssl/crypto.h>
 

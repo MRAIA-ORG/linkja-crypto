@@ -86,6 +86,8 @@ foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
     # Add some additional compiler options for strict warning checks.
     if(UNIX OR APPLE)
         target_compile_options(${crypto_lib} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        # Stop the process if a stack buffer overflows. fortify.h adds the libc checks.
+        target_compile_options(${crypto_lib} PRIVATE -fstack-protector-strong)
     elseif(WIN32)
         target_compile_options(${crypto_lib} PRIVATE -Wall)
     endif()
@@ -94,6 +96,11 @@ foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
     target_link_libraries(${crypto_lib} OpenSSL::Crypto)
     if(WIN32)
         target_link_libraries(${crypto_lib} crypt32 ws2_32)
+    endif()
+
+    # Linux: make the function address tables read-only after the library loads.
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(${crypto_lib} "-Wl,-z,relro,-z,now")
     endif()
 
     # Export only the JNI functions. JNIEXPORT marks them visible, everything

@@ -121,3 +121,15 @@ ADD_EXECUTABLE(test-linkja-crypto-signature test-linkja-crypto-signature.c)
 TARGET_LINK_LIBRARIES(test-linkja-crypto-signature ${LIBCMOCKA_LIBRARIES})
 add_test(test-linkja-crypto-signature ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test-linkja-crypto-signature)
 endif()
+
+# Linux only: the released library must have full RELRO.
+if(UNIX AND NOT APPLE)
+  find_program(READELF_EXECUTABLE readelf)
+  if(READELF_EXECUTABLE)
+    add_test(NAME test-linkja-crypto-relro COMMAND sh -c
+      "\"$0\" -lW \"$1\" | grep -q GNU_RELRO && \"$0\" -dW \"$1\" | grep -q BIND_NOW"
+      "${READELF_EXECUTABLE}" "$<TARGET_FILE:linkjacrypto>")
+  else()
+    message(STATUS "readelf not found: skipping the RELRO test")
+  endif()
+endif()
