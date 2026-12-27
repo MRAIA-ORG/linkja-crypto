@@ -57,7 +57,8 @@ bool aes_gcm_encrypt(unsigned char *plaintext, int plaintext_len,
 {
     *ciphertext_len = 0;
 
-    if (plaintext_len <= 0 || aad_len <= 0 || key_len != AES_KEY_SIZE || iv_len <= 0) {
+    if (plaintext_len <= 0 || aad_len <= 0 || key_len != AES_KEY_SIZE
+            || iv_len < IV_MIN_LEN || iv_len > IV_MAX_LEN) {
         return false;
     }
 
@@ -68,20 +69,10 @@ bool aes_gcm_encrypt(unsigned char *plaintext, int plaintext_len,
         return false;
     }
 
-    // Initialise the encryption operation.
-    if(1 != EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL)) {
-        display_openssl_error(ctx);
-        return false;
-    }
-
-    // Set IV length if default 12 bytes (96 bits) is not appropriate
-    if(1 != EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, iv_len, NULL)) {
-        display_openssl_error(ctx);
-        return false;
-    }
-
-    // Initialise key and IV
-    if(1 != EVP_EncryptInit_ex(ctx, NULL, NULL, key, iv)) {
+    // Set the cipher, then the IV length, then the key and IV
+    if (1 != EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL)
+            || 1 != EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, iv_len, NULL)
+            || 1 != EVP_EncryptInit_ex(ctx, NULL, NULL, key, iv)) {
         display_openssl_error(ctx);
         return false;
     }
@@ -130,7 +121,8 @@ bool aes_gcm_decrypt(unsigned char *ciphertext, int ciphertext_len,
 {
     *plaintext_len = 0;
 
-    if (ciphertext_len <= 0 || aad_len <= 0 || key_len != AES_KEY_SIZE || iv_len <= 0) {
+    if (ciphertext_len <= 0 || aad_len <= 0 || key_len != AES_KEY_SIZE
+            || iv_len < IV_MIN_LEN || iv_len > IV_MAX_LEN) {
         return false;
     }
 
@@ -141,20 +133,10 @@ bool aes_gcm_decrypt(unsigned char *ciphertext, int ciphertext_len,
         return false;
     }
 
-    // Initialise the decryption operation.
-    if(!EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL)) {
-        display_openssl_error(ctx);
-        return false;
-    }
-
-    // Set IV length. Not necessary if this is 12 bytes (96 bits)
-    if(!EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, iv_len, NULL)) {
-        display_openssl_error(ctx);
-        return false;
-    }
-
-    // Initialise key and IV
-    if(!EVP_DecryptInit_ex(ctx, NULL, NULL, key, iv)) {
+    // Set the cipher, then the IV length, then the key and IV
+    if (1 != EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL)
+            || 1 != EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, iv_len, NULL)
+            || 1 != EVP_DecryptInit_ex(ctx, NULL, NULL, key, iv)) {
         display_openssl_error(ctx);
         return false;
     }
@@ -203,7 +185,8 @@ static RSA *read_rsa_key(unsigned char *key, int key_len,
     EVP_PKEY *(*read_pem)(BIO *, EVP_PKEY **, pem_password_cb *, void *))
 {
     // A failed step leaves NULL for the next one. Both free calls accept NULL.
-    BIO *key_mem = BIO_new_mem_buf(key, key_len);
+    // BIO_new_mem_buf calls strlen on the key when the length is negative.
+    BIO *key_mem = key_len > 0 ? BIO_new_mem_buf(key, key_len) : NULL;
     EVP_PKEY *pkey = key_mem ? read_pem(key_mem, NULL, NULL, NULL) : NULL;
     BIO_free(key_mem);
     RSA *rsa = pkey ? EVP_PKEY_get1_RSA(pkey) : NULL;
@@ -224,6 +207,7 @@ bool rsa_encrypt(unsigned char *plaintext, int plaintext_len,
                  unsigned char *key, int key_len,
                  unsigned char *ciphertext, int* ciphertext_len)
 {
+    *ciphertext_len = 0;
 
     if (plaintext_len > MAX_PLAINTEXT_LEN || plaintext_len < MIN_PLAINTEXT_LEN) {
         fprintf(stderr, "Input must be between %d and %d bytes, but was %d\r\n", MIN_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN, plaintext_len);
@@ -234,21 +218,22 @@ bool rsa_encrypt(unsigned char *plaintext, int plaintext_len,
         fprintf(stderr, "The encrypted output array must be allocated before calling rsa_encrypt\r\n");
         return false;
     }
-    memset(ciphertext, 0, MAX_PLAINTEXT_LEN);
+    memset(ciphertext, 0, RSA_KEY_SIZE);
 
     RSA *rsa = read_rsa_key(key, key_len, PEM_read_bio_PUBKEY);
     if (rsa == NULL) {
         return false;
     }
 
-    *ciphertext_len = RSA_public_encrypt(plaintext_len, plaintext, ciphertext, rsa, RSA_PKCS1_OAEP_PADDING);
+    int len = RSA_public_encrypt(plaintext_len, plaintext, ciphertext, rsa, RSA_PKCS1_OAEP_PADDING);
     RSA_free(rsa);
-    if (*ciphertext_len == -1) {
-        memset(ciphertext, 0, MAX_PLAINTEXT_LEN);
+    if (len == -1) {
+        memset(ciphertext, 0, RSA_KEY_SIZE);
         ERR_print_errors_fp(stderr);
         return false;
     }
 
+    *ciphertext_len = len;
     return true;
 }
 
@@ -256,6 +241,8 @@ bool rsa_decrypt(unsigned char *ciphertext, int ciphertext_len,
                  unsigned char *key, int key_len,
                  unsigned char *plaintext, int *plaintext_len)
 {
+    *plaintext_len = 0;
+
     if (ciphertext_len != RSA_KEY_SIZE) {
         fprintf(stderr, "Input must be exactly %d bytes, but was %d\r\n", RSA_KEY_SIZE, ciphertext_len);
         return false;
@@ -272,14 +259,15 @@ bool rsa_decrypt(unsigned char *ciphertext, int ciphertext_len,
         return false;
     }
 
-    *plaintext_len = RSA_private_decrypt(ciphertext_len, ciphertext, plaintext, rsa, RSA_PKCS1_OAEP_PADDING);
+    int len = RSA_private_decrypt(ciphertext_len, ciphertext, plaintext, rsa, RSA_PKCS1_OAEP_PADDING);
     RSA_free(rsa);
-    if (*plaintext_len == -1) {
+    if (len == -1) {
         OPENSSL_cleanse(plaintext, RSA_KEY_SIZE);
         ERR_print_errors_fp(stderr);
         return false;
     }
 
+    *plaintext_len = len;
     return true;
 }
 
@@ -897,7 +885,8 @@ jobject aesEncryptDecrypt
 
     // All of the arrays need to be populated.  If this is not the case, we need
     // to exit now and won't do any other processing.
-    if (data_array_len <= 0 || aad_array_len <= 0 || key_array_len != AES_KEY_SIZE || iv_array_len <= 0) {
+    if (data_array_len <= 0 || aad_array_len <= 0 || key_array_len != AES_KEY_SIZE
+            || iv_array_len < IV_MIN_LEN || iv_array_len > IV_MAX_LEN) {
         return NULL;
     }
 
