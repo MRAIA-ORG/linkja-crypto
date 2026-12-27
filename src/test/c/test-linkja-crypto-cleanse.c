@@ -240,6 +240,7 @@ static void check_jni_copies(jboolean is_copy) {
 
   reset(is_copy);
   make_inputs(&in);
+  before = in;
   assert_non_null(call_revert(&in));
   ASSERT_STRING(in, before, secure_hash);
   ASSERT_ARRAY(in, before, key);
@@ -249,6 +250,7 @@ static void check_jni_copies(jboolean is_copy) {
 #ifdef INCLUDE_SECRETS
   reset(is_copy);
   make_inputs(&in);
+  before = in;
   assert_non_null(call_create(&in));
   ASSERT_STRING(in, before, text);
   ASSERT_ARRAY(in, before, key);

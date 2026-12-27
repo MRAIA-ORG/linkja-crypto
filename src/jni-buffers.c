@@ -44,6 +44,9 @@ void release_byte_arrays(JNIEnv *env, JniByteArray arrays[], int count)
 {
   for (int index = 0; index < count; index++) {
     JniByteArray *item = &arrays[index];
+    if (item->data == NULL) {
+      continue;
+    }
     cleanse_copy(item->data, item->len, item->is_copy);
     (*env)->ReleaseByteArrayElements(env, item->array, item->data, JNI_ABORT);
     item->data = NULL;

@@ -33,6 +33,7 @@ JniByteArray wrap_byte_array(JNIEnv *env, jbyteArray array);
 JniString wrap_string(JNIEnv *env, jstring string);
 
 // Gets each array. Returns false at the first failure, with no array held.
+// release_byte_arrays accepts an array that is not held.
 bool get_byte_arrays(JNIEnv *env, JniByteArray arrays[], int count);
 void release_byte_arrays(JNIEnv *env, JniByteArray arrays[], int count);
 

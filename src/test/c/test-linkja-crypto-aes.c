@@ -323,7 +323,9 @@ static void test_aes_iv_in_range(void **state) {
         assert_int_equal(len, SHORT_DATA_LEN);
         assert_memory_equal(ciphertext, expected, SHORT_DATA_LEN);
         assert_memory_equal(tag, expected_tag, AES_TAG_LEN);
+        len = 0;
         assert_true(decrypt_with_iv_len(lengths[index], ciphertext, tag, plaintext, &len));
+        assert_int_equal(len, SHORT_DATA_LEN);
         assert_memory_equal(plaintext, short_data, SHORT_DATA_LEN);
     }
 }

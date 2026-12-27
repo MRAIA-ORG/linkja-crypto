@@ -14,6 +14,7 @@
 #include <cmocka.h>
 
 #include "fake-jni.h"
+#include "../../jni-buffers.h"
 
 static jobject aes_encrypt(void) {
   return Java_org_linkja_crypto_Library_aesEncrypt(&env, NULL,
@@ -145,6 +146,17 @@ static void test_create_secure_hash_get_chars_null(void **state) {
 }
 #endif
 
+// The first array is never held. The second is held once and released two times.
+static void test_release_arrays_not_held(void **state) {
+  reset_mock();
+  JniByteArray arrays[] = { wrap_byte_array(&env, ARRAY(data)), wrap_byte_array(&env, ARRAY(key)) };
+  assert_true(get_byte_arrays(&env, &arrays[1], 1));
+  release_byte_arrays(&env, arrays, 2);
+  release_byte_arrays(&env, arrays, 2);
+  assert_int_equal(mock.releases, 1);
+  assert_clean();
+}
+
 int main(void) {
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_aes_encrypt_int_max_data),
@@ -158,6 +170,7 @@ int main(void) {
     cmocka_unit_test(test_generate_key_and_iv_new_array_null),
     cmocka_unit_test(test_hash_get_chars_null),
     cmocka_unit_test(test_revert_secure_hash_get_null),
+    cmocka_unit_test(test_release_arrays_not_held),
 #ifdef INCLUDE_SECRETS
     cmocka_unit_test(test_create_secure_hash_get_chars_null),
 #endif
