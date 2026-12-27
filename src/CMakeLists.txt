@@ -74,12 +74,12 @@ if(INCLUDE_SECRETS)
 endif()
 
 
-# Specify the .c file that creates our shared library
-add_library(linkjacrypto SHARED "linkja-crypto.c")
+# Specify the .c files that create our shared library
+add_library(linkjacrypto SHARED "linkja-crypto.c" "jni-buffers.c")
 
 # A library for tests only: the same code, with random number calls that fail.
 # It is never released. FailedRandomTest loads it from target-failrand.
-add_library(linkjacrypto-failrand SHARED "linkja-crypto.c" "test/c/fail-rand.c")
+add_library(linkjacrypto-failrand SHARED "linkja-crypto.c" "jni-buffers.c" "test/c/fail-rand.c")
 target_compile_definitions(linkjacrypto-failrand PRIVATE RAND_bytes=fail_rand RAND_priv_bytes=fail_rand)
 
 foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
@@ -97,7 +97,7 @@ foreach(crypto_lib linkjacrypto linkjacrypto-failrand)
     endif()
 
     # Export only the JNI functions. JNIEXPORT marks them visible, everything
-    # else in linkja-crypto.c stays hidden. On Linux, a static libcrypto would
+    # else in the library sources stays hidden. On Linux, a static libcrypto would
     # still export its symbols. CI links the shared one.
     set_target_properties(${crypto_lib} PROPERTIES C_VISIBILITY_PRESET hidden)
     # The static libcrypto linked on macOS brings its own visible symbols.
