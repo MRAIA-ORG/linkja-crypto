@@ -4,6 +4,7 @@
 #include <setjmp.h>
 #include <string.h>
 #include <cmocka.h>
+#include <openssl/evp.h>
 
 #include "../../linkja-crypto.h"
 
@@ -252,11 +253,89 @@ static void test_aes_roundtrip(void **state) {
                            decryptedtext, &decrypted_len));
 }
 
+#define SHORT_DATA_LEN 16
+static unsigned char short_data[SHORT_DATA_LEN] = { 1 };
+static unsigned char short_aad[4] = { 2 };
+static unsigned char fixed_key[AES_KEY_SIZE] = { 3 };
+static unsigned char long_iv[IV_MAX_LEN + 1] = { 4 };
+
+// Encrypts short_data with OpenSSL directly, so that the IV length has no library check.
+static void openssl_encrypt(int iv_len, unsigned char *ciphertext, unsigned char *tag) {
+    int len = 0;
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    assert_non_null(ctx);
+    assert_int_equal(EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL), 1);
+    assert_int_equal(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, iv_len, NULL), 1);
+    assert_int_equal(EVP_EncryptInit_ex(ctx, NULL, NULL, fixed_key, long_iv), 1);
+    assert_int_equal(EVP_EncryptUpdate(ctx, NULL, &len, short_aad, sizeof(short_aad)), 1);
+    assert_int_equal(EVP_EncryptUpdate(ctx, ciphertext, &len, short_data, SHORT_DATA_LEN), 1);
+    assert_int_equal(EVP_EncryptFinal_ex(ctx, ciphertext + len, &len), 1);
+    assert_int_equal(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, AES_TAG_LEN, tag), 1);
+    EVP_CIPHER_CTX_free(ctx);
+}
+
+static bool encrypt_with_iv_len(int iv_len, unsigned char *ciphertext, int *len, unsigned char *tag) {
+    return aes_gcm_encrypt(short_data, SHORT_DATA_LEN, short_aad, sizeof(short_aad),
+        fixed_key, AES_KEY_SIZE, long_iv, iv_len, ciphertext, len, tag);
+}
+
+static bool decrypt_with_iv_len(int iv_len, unsigned char *ciphertext, unsigned char *tag,
+    unsigned char *plaintext, int *len) {
+    return aes_gcm_decrypt(ciphertext, SHORT_DATA_LEN, short_aad, sizeof(short_aad), tag,
+        fixed_key, AES_KEY_SIZE, long_iv, iv_len, plaintext, len);
+}
+
+static void test_aes_encrypt_iv_out_of_range(void **state) {
+    const int lengths[] = { -1, 1, IV_MIN_LEN - 1, IV_MAX_LEN + 1 };
+    for (size_t index = 0; index < sizeof(lengths) / sizeof(lengths[0]); index++) {
+        unsigned char ciphertext[ENCRYPTED_ARRAY_LEN(SHORT_DATA_LEN)];
+        unsigned char tag[AES_TAG_LEN];
+        int len = 123;
+        assert_false(encrypt_with_iv_len(lengths[index], ciphertext, &len, tag));
+        assert_int_equal(len, 0);
+    }
+}
+
+// For a short IV, the ciphertext and the tag are correct, so only the IV length can cause the failure.
+// OpenSSL cannot make a ciphertext for the long IV.
+static void test_aes_decrypt_iv_out_of_range(void **state) {
+    const int lengths[] = { 1, IV_MIN_LEN - 1, IV_MAX_LEN + 1 };
+    for (size_t index = 0; index < sizeof(lengths) / sizeof(lengths[0]); index++) {
+        unsigned char ciphertext[ENCRYPTED_ARRAY_LEN(SHORT_DATA_LEN)] = { 0 };
+        unsigned char tag[AES_TAG_LEN] = { 0 }, plaintext[SHORT_DATA_LEN];
+        int len = 123;
+        if (lengths[index] < IV_MIN_LEN) {
+            openssl_encrypt(lengths[index], ciphertext, tag);
+        }
+        assert_false(decrypt_with_iv_len(lengths[index], ciphertext, tag, plaintext, &len));
+        assert_int_equal(len, 0);
+    }
+}
+
+static void test_aes_iv_in_range(void **state) {
+    const int lengths[] = { IV_MIN_LEN, 16 };
+    for (size_t index = 0; index < sizeof(lengths) / sizeof(lengths[0]); index++) {
+        unsigned char ciphertext[ENCRYPTED_ARRAY_LEN(SHORT_DATA_LEN)], expected[ENCRYPTED_ARRAY_LEN(SHORT_DATA_LEN)];
+        unsigned char tag[AES_TAG_LEN], expected_tag[AES_TAG_LEN], plaintext[SHORT_DATA_LEN];
+        int len = 0;
+        openssl_encrypt(lengths[index], expected, expected_tag);
+        assert_true(encrypt_with_iv_len(lengths[index], ciphertext, &len, tag));
+        assert_int_equal(len, SHORT_DATA_LEN);
+        assert_memory_equal(ciphertext, expected, SHORT_DATA_LEN);
+        assert_memory_equal(tag, expected_tag, AES_TAG_LEN);
+        assert_true(decrypt_with_iv_len(lengths[index], ciphertext, tag, plaintext, &len));
+        assert_memory_equal(plaintext, short_data, SHORT_DATA_LEN);
+    }
+}
+
 int main(void) {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_aes_encrypt_no_data),
     	cmocka_unit_test(test_aes_decrypt_no_data),
-		cmocka_unit_test(test_aes_roundtrip)
+		cmocka_unit_test(test_aes_roundtrip),
+        cmocka_unit_test(test_aes_encrypt_iv_out_of_range),
+        cmocka_unit_test(test_aes_decrypt_iv_out_of_range),
+        cmocka_unit_test(test_aes_iv_in_range)
 	};
 
 	return cmocka_run_group_tests(tests, NULL, NULL);
