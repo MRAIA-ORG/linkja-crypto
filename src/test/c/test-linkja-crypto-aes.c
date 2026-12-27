@@ -218,11 +218,18 @@ static void test_aes_roundtrip(void **state) {
     unsigned char wrong_tag[AES_TAG_LEN];
     memcpy(wrong_tag, tag, AES_TAG_LEN);
     wrong_tag[0] ^= 0xff;
+    // It must also leave no unauthenticated plaintext behind.
+    unsigned char zeros[plaintext_len];
+    memset(zeros, 0, plaintext_len);
+    memset(decryptedtext, 0xA5, plaintext_len);
+    decrypted_len = 123;
     assert_false(aes_gcm_decrypt(ciphertext, cipher_len,
                            additional, aad_len,
                            wrong_tag,
                            key, AES_KEY_SIZE, iv, iv_len,
                            decryptedtext, &decrypted_len));
+    assert_int_equal(decrypted_len, 0);
+    assert_memory_equal(decryptedtext, zeros, plaintext_len);
 
     // Reject incorrect key lengths even with valid ciphertext and tag
     unsigned char oversized_key[AES_KEY_SIZE + 1];

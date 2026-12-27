@@ -17,6 +17,58 @@ public class Test {
         return null;
     }
 
+    private static boolean check(String name, Object expected, Object actual) {
+        if (java.util.Objects.equals(expected, actual)) {
+            System.out.println("OK - " + name);
+            return true;
+        }
+        System.out.printf("**ERROR : %s returned %s, expected %s\r\n", name, actual, expected);
+        return false;
+    }
+
+    // A null argument must give a safe answer and leave the JVM running.
+    private static boolean checkNullArguments() {
+        byte[] bytes = new byte[32];
+        boolean ok = check("hash (null input)", "", Library.hash(null));
+
+        ok &= check("createSecureHash (null input)", "", Library.createSecureHash(null, bytes, "1001", "token"));
+        ok &= check("createSecureHash (null session key)", "", Library.createSecureHash("linkja", null, "1001", "token"));
+        ok &= check("createSecureHash (null row ID)", "", Library.createSecureHash("linkja", bytes, null, "token"));
+        ok &= check("createSecureHash (null token ID)", "", Library.createSecureHash("linkja", bytes, "1001", null));
+
+        String hex = Library.hash("linkja");
+        ok &= check("revertSecureHash (null session key)", "", Library.revertSecureHash(hex, null, "1001", "token"));
+        ok &= check("revertSecureHash (null row ID)", "", Library.revertSecureHash(hex, bytes, null, "token"));
+        ok &= check("revertSecureHash (null token ID)", "", Library.revertSecureHash(hex, bytes, "1001", null));
+        try {
+            Library.revertSecureHash(null, bytes, "1001", "token");
+            ok &= check("revertSecureHash (null input)", "IllegalArgumentException", "a return");
+        }
+        catch (IllegalArgumentException exc) {
+            System.out.println("OK - revertSecureHash (null input)");
+        }
+
+        // The other arguments are valid, so each call reaches the null one.
+        byte[] iv = new byte[12];
+        for (int missing = 0; missing < 4; missing++) {
+            byte[][] a = { bytes, bytes, bytes, iv };
+            a[missing] = null;
+            ok &= check("aesEncrypt (null argument " + missing + ")", null, Library.aesEncrypt(a[0], a[1], a[2], a[3]));
+        }
+        for (int missing = 0; missing < 5; missing++) {
+            byte[][] a = { bytes, bytes, bytes, iv, new byte[16] };
+            a[missing] = null;
+            ok &= check("aesDecrypt (null argument " + missing + ")", null, Library.aesDecrypt(a[0], a[1], a[2], a[3], a[4]));
+        }
+        for (int missing = 0; missing < 2; missing++) {
+            byte[][] a = { bytes, bytes };
+            a[missing] = null;
+            ok &= check("rsaEncrypt (null argument " + missing + ")", null, Library.rsaEncrypt(a[0], a[1]));
+            ok &= check("rsaDecrypt (null argument " + missing + ")", null, Library.rsaDecrypt(a[0], a[1]));
+        }
+        return ok;
+    }
+
   // A very basic tester for linkja-crypto integration tests
   public static void main(String[] args) {
     final String HEX64 = "^[0-9a-f]{64}$";
@@ -189,6 +241,8 @@ public class Test {
         System.out.println("OK - rsaDecrypt");
       }
     }
+
+    passed &= checkNullArguments();
 
     if (!passed) {
       System.exit(1);
